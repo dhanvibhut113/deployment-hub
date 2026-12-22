@@ -1,47 +1,82 @@
-import { Link } from "@tanstack/react-router";
-import { FolderOpen, ScrollText, Search, Video } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { FolderOpen, LogOut, ScrollText, Search, Users, Video } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { CURRENT_USER } from "@/lib/sample-data";
-
-const nav = [
-  { to: "/", label: "Case files", icon: FolderOpen },
-  { to: "/search", label: "Search evidence", icon: Search },
-  { to: "/footage", label: "Camera footage", icon: Video },
-  { to: "/activity", label: "Access log", icon: ScrollText },
-] as const;
+import { Button } from "@/components/ui/button";
+import { supabase } from "@/integrations/supabase/client";
+import type { Me } from "@/lib/data";
 
 const linkClass =
   "flex shrink-0 items-center gap-2.5 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground";
-const activeClass = "bg-sidebar-accent text-sidebar-accent-foreground [&_svg]:text-primary";
+const activeProps = { className: "bg-sidebar-accent text-sidebar-accent-foreground [&_svg]:text-primary" };
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function useSignOut() {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  return async () => {
+    await queryClient.cancelQueries();
+    queryClient.clear();
+    await supabase.auth.signOut();
+    void navigate({ to: "/auth", replace: true });
+  };
+}
+
+export function Brand() {
+  return (
+    <span className="flex items-center gap-3">
+      <img src="/favicon.svg" alt="" className="size-8 rounded-md" />
+      <span>
+        <span className="block font-display text-xl leading-none font-medium">The Stark Files</span>
+        <span className="label-mono mt-1 block text-muted-foreground">Investigation workspace</span>
+      </span>
+    </span>
+  );
+}
+
+export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
+  const signOut = useSignOut();
   return (
     <div className="min-h-screen md:grid md:grid-cols-[15.5rem_minmax(0,1fr)]">
       <aside className="border-b border-sidebar-border bg-sidebar md:sticky md:top-0 md:flex md:h-screen md:flex-col md:border-r md:border-b-0">
-        <Link to="/" className="flex items-center gap-3 px-4 pt-4 pb-3 md:px-5 md:pt-6 md:pb-6">
-          <img src="/favicon.svg" alt="" className="size-8 rounded-md" />
-          <span>
-            <span className="block font-display text-xl leading-none font-medium">The Stark Files</span>
-            <span className="label-mono mt-1 block text-muted-foreground">Investigation workspace</span>
-          </span>
+        <Link to="/cases" className="block px-4 pt-4 pb-3 md:px-5 md:pt-6 md:pb-6">
+          <Brand />
         </Link>
         <nav aria-label="Main" className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:overflow-visible">
-          {nav.map(({ to, label, icon: Icon }) => (
-            <Link key={to} to={to} className={linkClass} activeProps={{ className: activeClass }} activeOptions={{ exact: true, includeSearch: false }}>
-              <Icon className="size-4" aria-hidden />
-              {label}
+          <Link to="/cases" className={linkClass} activeProps={activeProps}>
+            <FolderOpen className="size-4" aria-hidden />
+            Case files
+          </Link>
+          <Link to="/search" className={linkClass} activeProps={activeProps}>
+            <Search className="size-4" aria-hidden />
+            Search evidence
+          </Link>
+          <Link to="/footage" className={linkClass} activeProps={activeProps}>
+            <Video className="size-4" aria-hidden />
+            Camera footage
+          </Link>
+          <Link to="/activity" className={linkClass} activeProps={activeProps}>
+            <ScrollText className="size-4" aria-hidden />
+            Access log
+          </Link>
+          {me.isSenior ? (
+            <Link to="/people" className={linkClass} activeProps={activeProps}>
+              <Users className="size-4" aria-hidden />
+              People
             </Link>
-          ))}
+          ) : null}
         </nav>
-        <div className="mt-auto hidden space-y-3 p-4 md:block">
-          <p className="rounded-md border border-dashed border-border p-3 text-xs leading-relaxed text-muted-foreground">
-            Demo with fictional sample records. Changes last until you reload the page.
-          </p>
-          <div className="text-sm">
-            <span className="label-mono block text-muted-foreground">Signed in as</span>
-            {CURRENT_USER}
+        <div className="flex items-center justify-between gap-3 border-t border-sidebar-border px-4 py-3 md:mt-auto md:block md:space-y-3 md:p-4">
+          <div className="min-w-0 text-sm">
+            <span className="label-mono block text-muted-foreground">
+              {me.isSenior ? "Senior official" : "Investigator"}
+            </span>
+            <span className="block truncate">{me.displayName}</span>
           </div>
+          <Button variant="outline" size="sm" className="shrink-0 md:w-full" onClick={() => void signOut()}>
+            <LogOut aria-hidden />
+            Sign out
+          </Button>
         </div>
       </aside>
       <main className="min-w-0 px-4 py-6 md:px-10 md:py-10">
@@ -62,4 +97,8 @@ export function PageHeader({ eyebrow, title, children, action }: { eyebrow: stri
       {action}
     </header>
   );
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{children}</p>;
 }

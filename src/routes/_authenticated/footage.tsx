@@ -1,28 +1,28 @@
+import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { PageHeader } from "@/components/app-shell";
+import { Empty, PageHeader } from "@/components/app-shell";
 import { FootageStatusPill } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useCaseStore } from "@/lib/case-store";
+import { supabase } from "@/integrations/supabase/client";
+import { casesQuery, footageQuery, logQuery, meQuery, messageOf, statsQuery } from "@/lib/data";
 import { validateFootageRequest } from "@/lib/footage";
 import { formatWhen } from "@/lib/format";
-import { CAMERAS } from "@/lib/sample-data";
 
-const description =
-  "Request camera footage for a specific case, camera and time period, with the legal authorization on record.";
-
-export const Route = createFileRoute("/footage")({
+export const Route = createFileRoute("/_authenticated/footage")({
+  loader: ({ context }) =>
+    Promise.all([context.queryClient.ensureQueryData(footageQuery), context.queryClient.ensureQueryData(casesQuery)]),
   head: () => ({
     meta: [
       { title: "Camera footage — The Stark Files" },
-      { name: "description", content: description },
+      { name: "description", content: "Request camera footage for a case, camera and time period, with legal authorization on record." },
       { property: "og:title", content: "Camera footage — The Stark Files" },
-      { property: "og:description", content: description },
+      { property: "og:description", content: "Request camera footage for a case, camera and time period, with legal authorization on record." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -31,7 +31,10 @@ export const Route = createFileRoute("/footage")({
 });
 
 function FootagePage() {
-  const { cases, footage, addFootageRequest } = useCaseStore();
+  const queryClient = useQueryClient();
+  const { data: me } = useSuspenseQuery(meQuery);
+  const { data: cases } = useSuspenseQuery(casesQuery);
+  const { data: footage } = useSuspenseQuery(footageQuery);
   const [caseId, setCaseId] = useState("");
   const [camera, setCamera] = useState("");
   const [from, setFrom] = useState("");
@@ -39,12 +42,51 @@ function FootagePage() {
   const [authorizationRef, setAuthorizationRef] = useState("");
   const [problems, setProblems] = useState<string[]>([]);
 
+  const refresh = () => {
+    for (const key of [footageQuery.queryKey, statsQuery.queryKey, logQuery.queryKey]) {
+      void queryClient.invalidateQueries({ queryKey: key });
+    }
+  };
+
+  const request = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.from("footage_requests").insert({
+        case_id: caseId,
+        camera: camera.trim(),
+        from_at: new Date(from).toISOString(),
+        to_at: new Date(to).toISOString(),
+        authorization_ref: authorizationRef.trim(),
+      });
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => {
+      refresh();
+      setCamera("");
+      setFrom("");
+      setTo("");
+      toast.success("Footage request sent for approval");
+    },
+    onError: (e) => toast.error(messageOf(e)),
+  });
+
+  const decide = useMutation({
+    mutationFn: async (input: { id: string; status: "approved" | "denied" }) => {
+      const { error } = await supabase.from("footage_requests").update({ status: input.status }).eq("id", input.id);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: (_, input) => {
+      refresh();
+      toast.success(`Request ${input.status} and logged`);
+    },
+    onError: (e) => toast.error(messageOf(e)),
+  });
+
   return (
     <>
       <PageHeader eyebrow="Approved access only" title="Camera footage">
         Footage is requested for one case, one camera and one time period, with the legal
-        authorization on record. What the footage appears to show must be checked by an
-        investigator.
+        authorization on record. A senior official approves or denies each request, and what the
+        footage appears to show must be checked by an investigator.
       </PageHeader>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
@@ -53,15 +95,9 @@ function FootagePage() {
           className="space-y-4 self-start rounded-md border border-border bg-card p-5"
           onSubmit={(e) => {
             e.preventDefault();
-            const input = { caseId, camera, from, to, authorizationRef };
-            const found = validateFootageRequest(input);
+            const found = validateFootageRequest({ caseId, camera: camera.trim(), from, to, authorizationRef });
             setProblems(found);
-            if (found.length > 0) return;
-            addFootageRequest(input);
-            setCamera("");
-            setFrom("");
-            setTo("");
-            toast.success("Footage request sent for approval");
+            if (found.length === 0) request.mutate();
           }}
         >
           <h2 className="font-display text-xl">Request footage</h2>
@@ -81,19 +117,8 @@ function FootagePage() {
             </Select>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="f-camera">Camera</Label>
-            <Select value={camera} onValueChange={setCamera}>
-              <SelectTrigger id="f-camera">
-                <SelectValue placeholder="Choose a camera" />
-              </SelectTrigger>
-              <SelectContent>
-                {CAMERAS.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {c}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="f-camera">Camera and location</Label>
+            <Input id="f-camera" placeholder="e.g. Quay Street, camera 7, loading bay" value={camera} onChange={(e) => setCamera(e.target.value)} />
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
             <div className="space-y-2">
@@ -116,7 +141,7 @@ function FootagePage() {
               ))}
             </ul>
           ) : null}
-          <Button type="submit" className="w-full">
+          <Button type="submit" className="w-full" disabled={request.isPending}>
             Send for approval
           </Button>
         </form>
@@ -125,22 +150,34 @@ function FootagePage() {
           <h2 id="requests-heading" className="label-mono mb-3 text-muted-foreground">
             Requests ({footage.length})
           </h2>
+          {footage.length === 0 ? <Empty>No footage has been requested yet.</Empty> : null}
           <ul className="space-y-3">
             {footage.map((r) => {
-              const file = cases.find((c) => c.id === r.caseId);
+              const file = cases.find((c) => c.id === r.case_id);
               return (
                 <li key={r.id} className="rounded-md border border-border bg-card p-5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="label-mono text-muted-foreground">{r.id}</span>
+                    <span className="label-mono text-muted-foreground">{r.ref}</span>
                     <FootageStatusPill status={r.status} />
                   </div>
                   <h3 className="mt-2 font-medium">{r.camera}</h3>
                   <p className="text-sm text-muted-foreground">
-                    {formatWhen(r.from)} → {formatWhen(r.to)}
+                    {formatWhen(r.from_at)} → {formatWhen(r.to_at)}
                   </p>
                   <p className="mt-2 text-xs text-muted-foreground">
-                    {file ? `${file.code} — ${file.title}` : "Unknown case"} · {r.authorizationRef} · requested by {r.requestedBy}
+                    {file ? `${file.code} — ${file.title}` : "Case"} · {r.authorization_ref} · requested by {r.user_name}
+                    {r.reviewed_by ? ` · decided by ${r.reviewed_by}` : ""}
                   </p>
+                  {me?.isSenior && r.status === "pending" ? (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ id: r.id, status: "approved" })}>
+                        Approve
+                      </Button>
+                      <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => decide.mutate({ id: r.id, status: "denied" })}>
+                        Deny
+                      </Button>
+                    </div>
+                  ) : null}
                 </li>
               );
             })}

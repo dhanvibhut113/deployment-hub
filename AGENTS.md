@@ -30,5 +30,8 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Project rules
-- Records are session-only demo state: seed data in `src/lib/sample-data.ts`, read and changed only through `useCaseStore` (`src/lib/case-store.tsx`). Why: one place to swap for a real backend later.
+- Records are read in the browser through the query options in `src/lib/data.ts`; access is enforced by row-level security, never by UI checks alone. Why: investigators must only reach their own cases.
+- Signed-in pages live under `src/routes/_authenticated/`; `/` and `/auth` stay public. Why: one gate for the whole workspace.
+- Author names, case numbers and access-log entries are written by database triggers, not by the client. Why: the log must not be forgeable from the browser.
+- AI calls live in `src/lib/analysis.functions.ts` behind `requireSupabaseAuth` and save results as unverified suggestions. Why: AI output is never proof.
 - Rules that decide what the app allows live as pure functions in `src/lib/*.ts` with a test in `src/test/`. Why: they must be testable without rendering.

@@ -1,7 +1,6 @@
 import { Sparkles } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import type { CaseStatus, FlagStatus, FootageStatus, Reliability } from "@/lib/sample-data";
 
 const tones = {
   success: "border-success/40 bg-success/10 text-success",
@@ -19,35 +18,43 @@ export function Pill({ tone, children, className }: { tone: keyof typeof tones; 
   );
 }
 
-export function CaseStatusPill({ status }: { status: CaseStatus }) {
-  const map = { open: ["warning", "Open"], pending: ["info", "Pending"], solved: ["success", "Solved"] } as const;
-  const [tone, label] = map[status];
+type Tone = keyof typeof tones;
+const pick = (map: Record<string, readonly [Tone, string]>, key: string) => map[key] ?? (["muted", key] as const);
+
+export function CaseStatusPill({ status }: { status: string }) {
+  const [tone, label] = pick({ open: ["warning", "Open"], pending: ["info", "Pending"], solved: ["success", "Solved"] }, status);
   return <Pill tone={tone}>{label}</Pill>;
 }
 
-export function ReliabilityPill({ value }: { value: Reliability }) {
-  const map = {
-    verified: ["success", "Verified source"],
-    unverified: ["warning", "Not yet verified"],
-    reported: ["info", "Reported, unconfirmed"],
-  } as const;
-  const [tone, label] = map[value];
+export function ReliabilityPill({ value }: { value: string }) {
+  const [tone, label] = pick(
+    {
+      verified: ["success", "Verified source"],
+      unverified: ["warning", "Not yet verified"],
+      reported: ["info", "Reported, unconfirmed"],
+    },
+    value,
+  );
   return <Pill tone={tone}>{label}</Pill>;
 }
 
-export function FlagStatusPill({ status }: { status: FlagStatus }) {
-  const map = {
-    "needs-review": ["warning", "Needs review"],
-    confirmed: ["success", "Confirmed by investigator"],
-    dismissed: ["muted", "Dismissed"],
-  } as const;
-  const [tone, label] = map[status];
+export function FlagStatusPill({ status }: { status: string }) {
+  const [tone, label] = pick(
+    {
+      "needs-review": ["warning", "Needs review"],
+      confirmed: ["success", "Confirmed by investigator"],
+      dismissed: ["muted", "Dismissed"],
+    },
+    status,
+  );
   return <Pill tone={tone}>{label}</Pill>;
 }
 
-export function FootageStatusPill({ status }: { status: FootageStatus }) {
-  const map = { pending: ["warning", "Awaiting approval"], approved: ["success", "Approved"], denied: ["danger", "Denied"] } as const;
-  const [tone, label] = map[status];
+export function FootageStatusPill({ status }: { status: string }) {
+  const [tone, label] = pick(
+    { pending: ["warning", "Awaiting approval"], approved: ["success", "Approved"], denied: ["danger", "Denied"] },
+    status,
+  );
   return <Pill tone={tone}>{label}</Pill>;
 }
 

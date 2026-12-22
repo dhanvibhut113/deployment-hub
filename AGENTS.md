@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Records are session-only demo state: seed data in `src/lib/sample-data.ts`, read and changed only through `useCaseStore` (`src/lib/case-store.tsx`). Why: one place to swap for a real backend later.
+- Rules that decide what the app allows live as pure functions in `src/lib/*.ts` with a test in `src/test/`. Why: they must be testable without rendering.
